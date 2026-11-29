@@ -1,0 +1,36 @@
+project:
+  name: "predictive-maintenance-platform"
+  version: "0.1.0"
+  random_state: 42
+
+data:
+  raw_path: "data/raw/ai4i2020.csv"
+  processed_dir: "data/processed"
+  target_column: "Machine failure"
+  drop_columns:
+    - "UDI"
+    - "Product ID"
+    - "TWF"
+    - "HDF"
+    - "PWF"
+    - "OSF"
+    - "RNF"
+  categorical_features:
+    - "Type"
+  numerical_features:
+    - "Air temperature [K]"
+    - "Process temperature [K]"
+    - "Rotational speed [rpm]"
+    - "Torque [Nm]"
+    - "Tool wear [min]"
+  test_size: 0.20
+  val_size: 0.20
+
+thresholds:
+  warning: 0.35
+  critical: 0.70
+
+quality_gate:
+  min_f1: 0.75
+  min_pr_auc: 0.75
+  min_recall: 0.70
