@@ -6,6 +6,20 @@ An end-to-end Enterprise Asset Management (EAM) predictive maintenance platform 
 
 ---
 
+## What This Project Actually Does
+
+In simple terms, this project is an **early-warning system for factory machines**.
+
+Normally, factories either wait until a machine breaks down (expensive downtime) or replace parts on a fixed calendar schedule even when the machine is fine (wasted labor and parts). This platform takes sensor numbers from a milling machine—how hot it is, how fast it is spinning, how much twisting force (torque) it is under, and how worn the cutting tool is—and **predicts how likely the machine is to fail right now, and why**.
+
+1. **Learns from past machine data (Training):** Uses 10,000 labeled readings from the AI4I 2020 dataset (`~3.4%` failure rate), computes 3 physics clues (**temperature difference**, **mechanical power**, and **wear × torque strain**), compares multiple ML models, and selects the best performer (**Random Forest**).
+2. **Enforces a quality check (Safety Gate):** Evaluates the model on 2,000 unseen test records; if it misses the minimum quality bar (`F1 >= 0.78`, `PR-AUC >= 0.80`, `Recall >= 0.75`), the CI pipeline stops and refuses to publish.
+3. **Serves live predictions (FastAPI Backend):** Returns a failure probability, an alert level (**NORMAL** `< 35%`, **WARNING** `35%–69%`, **CRITICAL** `>= 70%`), a plain-English recommendation, and the **top 3 sensor drivers** behind that prediction via SHAP.
+4. **Provides an operator dashboard (React Frontend):** Lets users load sample profiles (*Normal*, *Warning*, *Critical*) or edit sensor values, see derived physics metrics update live, and inspect the risk gauge, SHAP drivers, and session history.
+5. **Packages & ships automatically (Docker + GitHub Actions):** Runs lint/tests/model checks on every push and builds + publishes the API container image to GHCR on `main` and release tags.
+
+---
+
 ## Problem Statement
 
 Unplanned industrial equipment failures cause costly downtime and asset damage, while overly aggressive preventive schedules waste technician capacity. Using operating telemetry (`Type`, `Air temperature [K]`, `Process temperature [K]`, `Rotational speed [rpm]`, `Torque [Nm]`, `Tool wear [min]`), the platform solves a heavily imbalanced binary classification task (`Machine failure`: **3.39%** failure rate across 10,000 records) while preventing target leakage (explicitly excluding `TWF`, `HDF`, `PWF`, `OSF`, `RNF`, `UDI`, and `Product ID` from model features).
