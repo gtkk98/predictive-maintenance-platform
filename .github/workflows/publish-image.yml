@@ -1,0 +1,112 @@
+name: Publish Inference API Image to GHCR
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/predictive-maintenance-api
+
+jobs:
+  verify-and-train:
+    name: Verify Quality Gate & Build Model Artifacts
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen
+
+      - name: Run Ruff lint check
+        run: uv run ruff check src backend scripts
+
+      - name: Acquire dataset & train model artifacts
+        run: |
+          uv run python scripts/download_data.py
+          uv run python -m src.predictive_maintenance.data.validate
+          uv run python -m src.predictive_maintenance.training.train
+
+      - name: Enforce deterministic model quality gate
+        run: uv run python -m src.predictive_maintenance.training.evaluate
+
+      - name: Run unit and API tests
+        run: uv run pytest -v
+
+      - name: Upload model artifacts for Docker build
+        uses: actions/upload-artifact@v4
+        with:
+          name: trained-model-artifacts
+          path: |
+            models/predictive_maintenance_pipeline.joblib
+            models/model_metadata.json
+          retention-days: 1
+
+  publish:
+    name: Build & Push Docker Image to GHCR
+    needs: verify-and-train
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download trained model artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: trained-model-artifacts
+          path: models
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata (tags and OCI labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,prefix=,format=short
+            type=ref,event=tag
+            type=raw,value=latest,enable={{is_default_branch}}
+          labels: |
+            org.opencontainers.image.title=predictive-maintenance-api
+            org.opencontainers.image.description=FastAPI predictive maintenance & asset anomaly inference service (AI4I 2020 demo)
+
+      - name: Build and push container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+

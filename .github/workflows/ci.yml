@@ -1,0 +1,73 @@
+name: CI — Lint, Test & Model Quality Gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  backend-and-ml-gate:
+    name: Python Lint, Pytest & Model Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen
+
+      - name: Run Ruff lint check
+        run: uv run ruff check src backend scripts
+
+      - name: Acquire dataset & run deterministic training
+        run: |
+          uv run python scripts/download_data.py
+          uv run python -m src.predictive_maintenance.data.validate
+          uv run python -m src.predictive_maintenance.training.train
+
+      - name: Enforce deterministic model quality gate
+        run: uv run python -m src.predictive_maintenance.training.evaluate
+
+      - name: Run unit and API tests
+        run: uv run pytest -v
+
+      - name: Upload model evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-evaluation-report
+          path: |
+            reports/model_comparison.md
+            reports/model_evaluation.md
+            models/model_metadata.json
+
+  frontend-build:
+    name: Frontend TypeScript & Vite Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies & build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
